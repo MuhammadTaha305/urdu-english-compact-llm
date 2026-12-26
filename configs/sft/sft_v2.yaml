@@ -1,0 +1,30 @@
+# SFT v2 - accuracy-focused recipe on top of the same merged CPT checkpoint.
+# Differences from sft_from_cpt.yaml (v1, the reported final model):
+#   1. full fine-tuning instead of LoRA r=64 (all 494 M weights adapt -> more Urdu knowledge/skill);
+#   2. NEFTune embedding noise (alpha 5), a cheap regulariser that improves instruction-following;
+#   3. unfaithful UrSum pairs removed (summary words must mostly occur in the article) -> fewer
+#      invented facts in Urdu summaries;
+#   4. 3 epochs at a full-FT learning rate.
+# Kaggle: STAGE = "sft_v2" (~6 h on 2 x T4; use `train.num_epochs=2` for ~4 h).
+_base_: sft_from_cpt.yaml
+
+run_name: sft_v2
+
+data:
+  min_summary_coverage: 0.6
+
+train:
+  method: full
+  num_epochs: 3
+  learning_rate: 2.0e-5
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  neftune_noise_alpha: 5
+  save_steps: 1000
+  save_total_limit: 1
+
+merge: false
+hub_push:
+  adapter: false                  # full model: no adapter to upload
+  merged: true
+  merged_suffix: sft-v2           # <user>/<repo_prefix>-sft-v2 (v1 final model stays untouched)

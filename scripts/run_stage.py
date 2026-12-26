@@ -42,6 +42,7 @@ STAGES = {
     # ---- Stage 3: supervised fine-tuning (ChatML, assistant-only loss) -----------
     "sft_from_cpt": PULL + f"{SFT}/sft_from_cpt.yaml",                         # final model
     "sft_from_base": PULL + f"{SFT}/sft_from_base.yaml",                       # Q2 baseline
+    "sft_v2": PULL + f"{SFT}/sft_v2.yaml",                                     # accuracy recipe (full FT)
     "sft_all": PULL + f"{SFT}/sft_from_cpt.yaml && {SFT}/sft_from_base.yaml",
     # ---- Stage 3b: stop-token calibration (train only the <|im_start|>/<|im_end|> rows)
     "sft_calibrate": PULL + " && ".join(f"{CAL} configs/sft/sft_from_{r}.yaml" for r in ("cpt", "base")),

@@ -58,8 +58,36 @@ def length_grouped_order(lengths: list[int], batch_size: int, seed: int, mega: i
     return [j for b in batches for j in b]
 
 
-def load_sft_split(path: Path) -> list[dict]:
-    return [{"messages": r["messages"], "n_tokens": r.get("n_tokens", 0)} for r in read_jsonl(path)]
+def summary_coverage(messages: list[dict]) -> float:
+    """Share of the answer's content words that occur in the prompt (faithfulness proxy)."""
+    import re
+
+    def toks(s: str) -> set[str]:
+        return {w for w in re.findall(r"\w+", s) if len(w) > 2}
+
+    prompt = " ".join(m["content"] for m in messages if m["role"] != "assistant")
+    answer = toks(" ".join(m["content"] for m in messages if m["role"] == "assistant"))
+    return len(answer & toks(prompt)) / max(1, len(answer))
+
+
+def load_sft_split(path: Path, min_summary_coverage: float = 0.0) -> list[dict]:
+    """Rows of the SFT set; optionally drop UrSum pairs whose "summary" is not supported by the article.
+
+    UrSum summaries are BBC teasers written for the *full* article; after truncation to
+    200 words a median 50 % of their content words are not in the prompt, which teaches
+    the model to invent facts. ``min_summary_coverage`` keeps only faithful pairs.
+    """
+    rows, dropped = [], 0
+    for r in read_jsonl(path):
+        if min_summary_coverage and r.get("source") == "ursum" and \
+                summary_coverage(r["messages"]) < min_summary_coverage:
+            dropped += 1
+            continue
+        rows.append({"messages": r["messages"], "n_tokens": r.get("n_tokens", 0)})
+    if dropped:
+        log.info("%s: dropped %d unfaithful UrSum summaries (coverage < %.2f)", path.name, dropped,
+                 min_summary_coverage)
+    return rows
 
 
 def resolve_init(cfg: dict) -> str:
@@ -186,8 +214,9 @@ def main() -> None:
     # ---- data: epochs are materialised as differently-shuffled, length-grouped copies
     bs, ws = tr["per_device_batch_size"], world_size()
     grad_accum = max(1, tr["global_batch"] // (bs * ws))
-    train_rows = load_sft_split(data_dir / "sft" / "train.jsonl")
-    val_rows = load_sft_split(data_dir / "sft" / "val.jsonl")
+    min_cov = float(dc.get("min_summary_coverage", 0.0))
+    train_rows = load_sft_split(data_dir / "sft" / "train.jsonl", min_cov)
+    val_rows = load_sft_split(data_dir / "sft" / "val.jsonl", min_cov)
     lengths = [r["n_tokens"] for r in train_rows]
     order: list[int] = []
     for epoch in range(tr["num_epochs"]):
@@ -242,6 +271,8 @@ def main() -> None:
         eos_token=EOS_TOKEN,
         pad_token=PAD_TOKEN,
         dataset_num_proc=2,
+        # NEFTune: noise on input embeddings during SFT, a cheap regulariser that improves answer quality
+        neftune_noise_alpha=tr.get("neftune_noise_alpha"),
     )
 
     dtype = torch.bfloat16 if precision == "bf16" else torch.float32
@@ -249,11 +280,13 @@ def main() -> None:
                                                  attn_implementation=cfg["model"]["attn_implementation"])
     model.config.use_cache = False
     set_generation_eos(model, tok)
-    lc = cfg["lora"]
-    model = get_peft_model(model, LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"],
-                                             target_modules=list(lc["target_modules"]), bias="none",
-                                             task_type="CAUSAL_LM"))
-    if is_main_process():
+    full_ft = tr.get("method", "lora") == "full"
+    if not full_ft:   # full fine-tuning: all 494 M weights train (fits a T4 with fp32 master weights)
+        lc = cfg["lora"]
+        model = get_peft_model(model, LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"],
+                                                 target_modules=list(lc["target_modules"]), bias="none",
+                                                 task_type="CAUSAL_LM"))
+    if is_main_process() and not full_ft:
         model.print_trainable_parameters()
 
     class LengthGroupedSFTTrainer(SFTTrainer):
@@ -307,13 +340,19 @@ def main() -> None:
 
     push = not args.no_push and bool(os.environ.get("HF_TOKEN"))
     hub_cfg = cfg.get("hub_push", {})
-    if cfg.get("merge"):
-        from ..cpt.merge import merge_adapter
-
+    if cfg.get("merge") or full_ft:
         del trainer
         model = None
         torch.cuda.empty_cache()
-        merged_dir = merge_adapter(init, adapter_dir, run_dir / "merged")
+        if full_ft:   # "adapter" dir already holds the full model: it is the standalone checkpoint
+            import shutil
+
+            merged_dir = run_dir / "merged"
+            shutil.copytree(adapter_dir, merged_dir, dirs_exist_ok=True)
+        else:
+            from ..cpt.merge import merge_adapter
+
+            merged_dir = merge_adapter(init, adapter_dir, run_dir / "merged")
         from transformers import GenerationConfig
 
         gen = GenerationConfig.from_pretrained(str(merged_dir))
