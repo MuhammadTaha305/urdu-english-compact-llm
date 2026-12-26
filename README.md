@@ -253,6 +253,14 @@ only training can fix (see v2 recipe, and the suggestion below).
 * *Next step if time allows:* add retrieval-format examples (Wikipedia passage + question → short answer) to the
   SFT data, so the model learns to copy the answer from the context; this targets exactly the reading errors above.
 
+**3. Decoding and summarisation fixes (inference only).** The demo used `repetition_penalty=1.1`, which in
+Hugging Face also penalises the *prompt's* tokens, so summaries and translations were pushed away from the source
+text (short answers, and invented facts such as a general who is not in the article). The engine now decodes
+without it and stops at the first repeated sentence instead. For summaries, a faithfulness guard trims the
+answer to the requested number of sentences and, if fewer than 60 % of its content words occur in the source,
+replaces it with an extractive summary (most central sentences), labelled as such in the UI. Note: the reported
+judge scores (Stage 4) were generated with `repetition_penalty=1.1`.
+
 ## Demo
 
 ```bash
