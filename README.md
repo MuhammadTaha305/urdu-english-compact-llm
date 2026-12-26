@@ -256,9 +256,13 @@ only training can fix (see v2 recipe, and the suggestion below).
 **3. Decoding and summarisation fixes (inference only).** The demo used `repetition_penalty=1.1`, which in
 Hugging Face also penalises the *prompt's* tokens, so summaries and translations were pushed away from the source
 text (short answers, and invented facts such as a general who is not in the article). The engine now decodes
-without it and stops at the first repeated sentence instead. For summaries, a faithfulness guard trims the
-answer to the requested number of sentences and, if fewer than 60 % of its content words occur in the source,
-replaces it with an extractive summary (most central sentences), labelled as such in the UI. Note: the reported
+without it and stops at the first repeated sentence instead. For summaries the length is chosen by the
+user (slider 1–10 in the UI, or "ایک جملے میں" / "5 سطروں میں" / "in three sentences" typed in chat). A guard keeps
+the model's own summary only if it is faithful (≥ 60 % of its content words occur in the source), has the
+requested number of sentences and covers more than the opening of the text; otherwise it is replaced by an
+extractive summary (central sentences of the whole text, topic and conclusion favoured, no near-duplicates),
+labelled in the UI. On the 20 evaluation summaries the model's own text is kept for 5 and replaced for 15: the
+0.5 B model mostly paraphrases the opening (its UrSum training targets were article teasers) or invents details. Note: the reported
 judge scores (Stage 4) were generated with `repetition_penalty=1.1`.
 
 ## Demo

@@ -50,25 +50,52 @@ class RepeatedSentenceStop:
         return torch.full((input_ids.shape[0],), stop, dtype=torch.bool, device=input_ids.device)
 
 
-# ----------------------------------------------------------------------------- summarisation guard
-_COUNT = {"ایک": 1, "دو": 2, "تین": 3, "چار": 4, "one": 1, "two": 2, "three": 3, "four": 4}
+# ----------------------------------------------------------------------------- summarisation
+UR_NUM = ["ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو", "دس"]
+EN_NUM = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+_COUNT = {w: i + 1 for i, w in enumerate(UR_NUM)} | {w: i + 1 for i, w in enumerate(EN_NUM)}
+_UNIT = r"(جملوں|جملے|جملہ|سطروں|سطور|سطر|لائنوں|لائنز|لائن|نکات|نکتوں|sentences?|lines?|points?)"
+
+
+def summary_prompt(text: str, n: int) -> str:
+    """Summarisation instruction in the text's language, asking for exactly n sentences."""
+    from ..lang import EN, detect_language
+
+    n = max(1, min(n, 10))
+    if detect_language(text) == EN:
+        return f"Summarize the following text in {EN_NUM[n - 1]} sentence{'s' if n > 1 else ''}:\n\n{text}"
+    unit = "جملے" if n == 1 else "جملوں"
+    return f"درج ذیل متن کا {UR_NUM[n - 1]} {unit} میں خلاصہ لکھیں:\n\n{text}"
 
 
 def summary_request(prompt: str):
-    """(source text, wanted sentences) if the prompt asks for a summary of a pasted text, else None."""
+    """(source text, wanted sentences) if the prompt asks for a summary of a pasted text, else None.
+
+    The length is read from the instruction: "ایک جملے میں", "5 سطروں میں", "in three sentences",
+    "10 lines" ... ; without one, about a third of the text's sentences (at least 1, at most 5).
+    """
     import re
 
     if not re.search(r"خلاصہ|summar", prompt, re.I):
         return None
     parts = re.split(r"\n\s*\n", prompt.strip(), maxsplit=1)
     if len(parts) < 2:
-        return None
+        m = re.match(r"(.{0,120}?(?:خلاصہ|summar\w*)[^:：]*[:：])\s*(.+)", prompt.strip(), re.S | re.I)
+        if not m:
+            return None
+        parts = [m.group(1), m.group(2)]
     instr, source = parts
     if len(source.split()) < len(instr.split()):    # "{text}\n\nخلاصہ ..." layout
         instr, source = source, instr
-    m = re.search(r"(ایک|دو|تین|چار|one|two|three|four|\d)\s*(جملوں|جملے|sentence)", instr, re.I)
-    n = (int(m.group(1)) if m.group(1).isdigit() else _COUNT[m.group(1).lower()]) if m else 2
-    return source.strip(), max(1, min(n, 5))
+    source = source.strip()
+    n_src = len(split_sentences(source)) or 1
+    m = re.search(r"(\d+|" + "|".join(UR_NUM + EN_NUM) + r")\s*" + _UNIT, instr, re.I)
+    if m:
+        tok = m.group(1).lower()
+        n = int(tok) if tok.isdigit() else _COUNT[tok]
+    else:
+        n = max(1, min(5, round(n_src / 3)))
+    return source, max(1, min(n, n_src))
 
 
 def _content(text: str) -> list[str]:
@@ -76,7 +103,9 @@ def _content(text: str) -> list[str]:
 
     from ..rag import UR_STOPWORDS
 
-    return [w for w in re.findall(r"\w+", text.lower()) if len(w) > 2 and w not in UR_STOPWORDS]
+    en_stop = {"the", "and", "for", "are", "was", "were", "with", "that", "this", "from", "have", "has", "its",
+               "their", "they", "which", "also", "into", "been", "more", "than", "but", "not", "can", "will"}
+    return [w for w in re.findall(r"\w+", text.lower()) if len(w) > 2 and w not in UR_STOPWORDS and w not in en_stop]
 
 
 def coverage(summary: str, source: str) -> float:
@@ -84,22 +113,65 @@ def coverage(summary: str, source: str) -> float:
     return len(words & src) / max(1, len(words))
 
 
+def _overlap(a: set, b: set) -> float:
+    return len(a & b) / max(1, min(len(a), len(b)))
+
+
+def is_copy(summary: str, source: str, thr: float = 0.8) -> bool:
+    """True if (almost) every sentence of the summary is a sentence of the source, copied."""
+    src = [set(_content(s)) for s in split_sentences(source)]
+    sents = [set(_content(s)) for s in split_sentences(summary)]
+    return bool(sents) and all(max((_overlap(s, t) for t in src), default=0) >= thr for s in sents)
+
+
+def lead_only(summary: str, source: str, n: int) -> bool:
+    """True if every summary sentence comes from the first n sentences of a longer text.
+
+    That is the model's habit (its UrSum training "summaries" were article openings): it
+    paraphrases the opening and ignores the rest of the text.
+    """
+    src = [set(_content(s)) for s in split_sentences(source)]
+    if len(src) <= n + 1:
+        return False
+    pos = [max(range(len(src)), key=lambda i: _overlap(set(_content(s)), src[i])) for s in split_sentences(summary)]
+    return bool(pos) and max(pos) < n
+
+
 def extractive_summary(source: str, n: int) -> str:
-    """The n most central sentences (sum of word frequencies / sqrt(length)), in original order."""
+    """n key sentences covering the whole text, in their original order.
+
+    Score = centrality (how many of the text's frequent words a sentence contains) + a bonus for
+    the opening sentence (topic) and the closing one (conclusion); sentences are picked greedily
+    with a redundancy penalty (MMR), so two sentences saying the same thing are not both chosen.
+    """
     from collections import Counter
 
     sents = split_sentences(source) or [source]
-    freq = Counter(_content(source))
-    scored = [(sum(freq[w] for w in _content(s)) / max(1, len(_content(s))) ** 0.5, i) for i, s in enumerate(sents)]
-    keep = sorted(i for _, i in sorted(scored, reverse=True)[:n])
-    return " ".join(sents[i] for i in keep)
+    if n >= len(sents):
+        return " ".join(sents)
+    words = [set(_content(s)) for s in sents]
+    freq = Counter(w for ws in words for w in ws)
+    base = [sum(freq[w] for w in ws) / max(1, len(ws)) ** 0.5 for ws in words]
+    top = max(base) or 1
+    base = [b / top for b in base]
+    base[0] += 0.35
+    base[-1] += 0.25 if len(sents) > 2 else 0
+    chosen: list[int] = []
+    while len(chosen) < n:
+        best = max((i for i in range(len(sents)) if i not in chosen),
+                   key=lambda i: base[i] - 0.7 * max((_overlap(words[i], words[j]) for j in chosen), default=0))
+        chosen.append(best)
+    return " ".join(sents[i] for i in sorted(chosen))
 
 
 def guard_summary(prompt: str, answer: str, min_coverage: float = 0.6) -> tuple[str, str | None]:
-    """Trim a model summary to the requested length; replace it by an extractive one if it is unfaithful.
+    """Make a summary the requested length, faithful, and covering the whole text.
 
-    Returns (text, note). The 0.5 B model either copies the whole text or, on news, invents
-    events; both are caught here: copying -> cut to n sentences, inventing -> extractive.
+    * model summary longer than requested -> cut to n sentences;
+    * not supported by the text (invented facts), copied sentences, only the opening of the
+      text, or the wrong number of sentences -> replaced by ``extractive_summary`` over the whole text;
+    * otherwise the model's own (abstractive) summary is kept.
+    Returns (text, note) with note "extractive" when replaced.
     """
     req = summary_request(prompt)
     if not req:
@@ -108,7 +180,9 @@ def guard_summary(prompt: str, answer: str, min_coverage: float = 0.6) -> tuple[
     sents = split_sentences(answer)
     if len(sents) > n:
         answer = " ".join(sents[:n])
-    if coverage(answer, source) < min_coverage:
+    sents = split_sentences(answer)
+    if (not sents or len(sents) != min(n, len(split_sentences(source))) or coverage(answer, source) < min_coverage
+            or is_copy(answer, source) or lead_only(answer, source, n)):
         return extractive_summary(source, n), "extractive"
     return answer, None
 
@@ -202,7 +276,7 @@ class Engine:
             yield out, sources
         final, note = guard_summary(messages[-1]["content"], drop_repeats(out))
         if note == "extractive":
-            final += "\n\n_(extractive summary: the model's own summary was not supported by the text)_"
+            final += "\n\n_(📌 key sentences selected from the whole text)_"
         if final != out:
             yield final, sources
 

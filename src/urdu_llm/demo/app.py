@@ -20,7 +20,7 @@ import os
 from ..chat import DEFAULT_SYSTEM_PROMPT
 from ..config import REPO_ROOT
 from ..lang import UR, detect_language
-from .engine import Engine
+from .engine import Engine, summary_prompt
 
 DEFAULT_MODEL = os.environ.get("URDU_LLM_MODEL", "arehmanshahliani/urdu-english-qwen2.5-0.5b-sft")
 
@@ -41,8 +41,9 @@ TASKS = {
     "💬 Chat / سوال": "{x}",
     "🔁 English → اردو": "Translate the following sentence into Urdu: «{x}»",
     "🔁 اردو → English": "اس جملے کو انگریزی میں ترجمہ کریں: «{x}»",
-    "📝 خلاصہ (Summarise)": "درج ذیل متن کا دو جملوں میں خلاصہ لکھیں:\n\n{x}",
+    "📝 خلاصہ (Summarise)": None,      # built by engine.summary_prompt with the chosen length
 }
+SUMMARISE = "📝 خلاصہ (Summarise)"
 
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600&family=Inter:wght@400;600;700&display=swap');
@@ -154,6 +155,8 @@ def build_ui(eng: Engine, compare: Engine | None = None):
                                              max_lines=8, scale=7, elem_id="input", autofocus=True,
                                              container=False, rtl=False)
                             send = gr.Button("Send ➤", variant="primary", scale=1, min_width=90)
+                        sum_len = gr.Slider(1, 10, 2, step=1, visible=False, interactive=True,
+                                            label="Summary length (sentences) · خلاصہ کتنے جملوں میں")
                         with gr.Row():
                             stop = gr.Button("■ Stop", size="sm", variant="secondary")
                             retry = gr.Button("↻ Regenerate", size="sm", variant="secondary")
@@ -173,11 +176,11 @@ def build_ui(eng: Engine, compare: Engine | None = None):
                         gr.Markdown("<small>A 0.5 B model can still be wrong: check important facts. "
                                     "Wikipedia grounding is used only for Urdu factual questions.</small>")
 
-                def user_turn(msg, hist, task_name):
+                def user_turn(msg, hist, task_name, n_sum):
                     msg = (msg or "").strip()
                     if not msg:
                         return gr.update(), hist
-                    content = TASKS[task_name].format(x=msg)
+                    content = summary_prompt(msg, int(n_sum)) if task_name == SUMMARISE else TASKS[task_name].format(x=msg)
                     return "", hist + [{"role": "user", "content": wrap(content)}]
 
                 def bot_turn(hist, sys_prompt, rag, t, n):
@@ -200,9 +203,10 @@ def build_ui(eng: Engine, compare: Engine | None = None):
                     return hist
 
                 gen_inputs = [chatbot, system, use_rag, temp, max_new]
-                ev1 = box.submit(user_turn, [box, chatbot, task], [box, chatbot], queue=False).then(
+                task.change(lambda t: gr.update(visible=t == SUMMARISE), task, sum_len, queue=False)
+                ev1 = box.submit(user_turn, [box, chatbot, task, sum_len], [box, chatbot], queue=False).then(
                     bot_turn, gen_inputs, [chatbot, sources])
-                ev2 = send.click(user_turn, [box, chatbot, task], [box, chatbot], queue=False).then(
+                ev2 = send.click(user_turn, [box, chatbot, task, sum_len], [box, chatbot], queue=False).then(
                     bot_turn, gen_inputs, [chatbot, sources])
                 ev3 = retry.click(drop_last_answer, chatbot, chatbot, queue=False).then(
                     bot_turn, gen_inputs, [chatbot, sources])
@@ -246,7 +250,8 @@ def build_ui(eng: Engine, compare: Engine | None = None):
 phrase matching and title linking) for factual Urdu questions.
 
 **Tips.** Ask in Urdu for an Urdu answer and in English for an English one. Keep temperature at 0 for facts,
-raise it for creative writing. Use the task menu for translation and summarisation.
+raise it for creative writing. Use the task menu for translation and summarisation (choose the summary length
+with the slider, or just write e.g. "اس متن کا ایک جملے میں خلاصہ لکھیں" / "summarize in 5 sentences" in chat).
 """)
     demo.launch_kwargs = {"theme": theme, "css": CSS}   # gradio 6: styling is passed to launch()
     return demo
