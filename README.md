@@ -219,15 +219,47 @@ agree closely (Pearson r = 0.97, same preference on 97 % of answer pairs).
 ![Judge scores](report/figures/eval_judge_scores.png)
 ![Held-out perplexity](report/figures/eval_perplexity.png)
 
+## Improving Urdu accuracy (v2)
+
+The v1 model writes fluent Urdu but often gets **facts** wrong (e.g. "the capital of Pakistan is Lahore"): a
+0.5 B model stores little world knowledge, and part of the SFT data taught it to invent details. Two fixes:
+
+**1. Retrieval from Urdu Wikipedia (works now, no retraining).** `python -m urdu_llm.rag build` indexes
+257 k passages of the Urdu Wikipedia dump (BM25 with content-word bigrams, so "پاکستان کا قومی شاعر" matches
+"پاکستان کے قومی شاعر", plus exact-title linking). For Urdu factual questions the best passages are put into the
+prompt; arithmetic, open-ended, translation and summarisation prompts are left alone. On a new 50-question Urdu
+short-answer benchmark ([`eval_prompts/urdu_factual_qa.jsonl`](eval_prompts/urdu_factual_qa.jsonl),
+`python -m urdu_llm.eval.factual`, string-match scoring, no judge):
+
+| Final model (CPT → SFT) | Urdu factual accuracy |
+|---|---:|
+| without retrieval | 18 % (9 / 50) |
+| **with Urdu Wikipedia retrieval** | **50 % (25 / 50)** |
+
+Retriever recall on the same set: the answer is in the retrieved passages for 70 % of questions.
+
+**2. SFT v2 recipe (Kaggle `STAGE = "sft_v2"`, [`configs/sft/sft_v2.yaml`](configs/sft/sft_v2.yaml)).**
+* *Data:* in UrSum the "summary" is the BBC teaser of the **full** article; after truncation to 200 words a median
+  50 % of its content words are not in the prompt, so 2,022 of 2,936 pairs taught the model to make things up.
+  They are dropped (`data.min_summary_coverage: 0.6`).
+* *Training:* full fine-tuning instead of LoRA r = 64, NEFTune noise (α = 5), 3 epochs, LR 2e-5
+  (~6 h on 2 × T4). Pushed to `<user>/urdu-english-qwen2.5-0.5b-sft-v2`; v1 stays untouched.
+  Evaluate with `python -m urdu_llm.eval.factual --model <user>/urdu-english-qwen2.5-0.5b-sft-v2 --tag v2`.
+
 ## Demo
 
 ```bash
-python -m urdu_llm.demo.app                 # final model from the Hub, http://127.0.0.1:7860 (CPU is fine)
+python -m urdu_llm.rag build                # once: Urdu Wikipedia index (~2.5 min, 250 MB in outputs/rag_index)
+python -m urdu_llm.demo.app                 # final model + retrieval, http://127.0.0.1:7860 (CPU is fine)
+python -m urdu_llm.demo.app --no-rag        # model only
 python -m urdu_llm.demo.app --compare       # + side-by-side tab with the base → SFT baseline (Q2)
 python -m urdu_llm.demo.app --share         # temporary public gradio.live link
 ```
 
-Streaming chat with example prompts in both languages, an editable system prompt, greedy or sampled decoding.
+Urdu-first UI: Nastaliq font and right-to-left layout for Urdu messages, streaming answers, a
+"grounded in Urdu Wikipedia" sources panel with links, task presets (chat / English→Urdu / Urdu→English /
+summarise), example chips, stop / regenerate / new-chat buttons, a settings drawer (retrieval on/off,
+temperature, length, system prompt), and Results / About tabs.
 
 ## Repository layout
 
