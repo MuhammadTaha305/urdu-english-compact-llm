@@ -274,9 +274,7 @@ class Engine:
         for piece in streamer:
             out += piece
             yield out, sources
-        final, note = guard_summary(messages[-1]["content"], drop_repeats(out))
-        if note == "extractive":
-            final += "\n\n_(📌 key sentences selected from the whole text)_"
+        final, _ = guard_summary(messages[-1]["content"], drop_repeats(out))
         if final != out:
             yield final, sources
 

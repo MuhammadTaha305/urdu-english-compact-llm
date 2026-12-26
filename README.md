@@ -275,10 +275,10 @@ python -m urdu_llm.demo.app --compare       # + side-by-side tab with the base �
 python -m urdu_llm.demo.app --share         # temporary public gradio.live link
 ```
 
-Urdu-first UI: Nastaliq font and right-to-left layout for Urdu messages, streaming answers, a
-"grounded in Urdu Wikipedia" sources panel with links, task presets (chat / English→Urdu / Urdu→English /
-summarise), example chips, stop / regenerate / new-chat buttons, a settings drawer (retrieval on/off,
-temperature, length, system prompt), and Results / About tabs.
+Full-screen chat UI with light and dark mode (remembered per browser): slim top bar, collapsible sidebar (new
+chat, example prompts, settings), large chat area with Nastaliq right-to-left rendering for Urdu, and a task menu
+next to the message box (chat / English→Urdu / Urdu→English / summarise with a 1–10 sentence slider). Retrieval
+and the summary guard run silently behind the answers. Evaluation and About tabs show the results.
 
 ## Repository layout
 

@@ -1,19 +1,18 @@
-"""Stage 5 - Gradio demo of the final bilingual model (Urdu-first UI).
+"""Stage 5 - Gradio demo of the final bilingual model.
 
     python -m urdu_llm.demo.app                         # final model from the Hub, Urdu Wikipedia RAG on
     python -m urdu_llm.demo.app --no-rag                # model only
     python -m urdu_llm.demo.app --compare               # + side-by-side tab with the Q2 baseline
     python -m urdu_llm.demo.app --share                 # public gradio.live link
 
-UI: Nastaliq font and right-to-left layout for Urdu messages (detected per
-message), streaming answers, "Wikipedia sources" panel when retrieval was used,
-task presets (ask / translate / summarise), example chips, settings drawer, and a
-results tab with the evaluation numbers. Runs on CPU (~2 GB RAM).
+Full-screen chat UI: slim top bar with a light/dark switch, collapsible sidebar
+(new chat, examples, settings), large chat area with Nastaliq right-to-left
+rendering for Urdu, task presets (chat / translate / summarise with a length
+slider). Retrieval and the summary guard work silently behind the answers.
 """
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import os
 
@@ -24,64 +23,125 @@ from .engine import Engine, summary_prompt
 
 DEFAULT_MODEL = os.environ.get("URDU_LLM_MODEL", "arehmanshahliani/urdu-english-qwen2.5-0.5b-sft")
 
-EXAMPLES_UR = [
+EXAMPLES = [
     "قائداعظم محمد علی جناح کب پیدا ہوئے؟",
     "کے ٹو پہاڑ کی بلندی کتنی ہے؟",
-    "مینار پاکستان کس شہر میں واقع ہے؟",
     "ضیائی تالیف کا عمل مختصراً سمجھائیں۔",
     "صحت مند رہنے کے تین طریقے بتائیں۔",
-    "اس جملے کا انگریزی میں ترجمہ کریں: «آج موسم بہت خوشگوار ہے۔»",
-]
-EXAMPLES_EN = [
     "Translate into Urdu: «Education is the key to progress.»",
     "Explain photosynthesis in two sentences.",
-    "A train travels 180 km in 2 hours. What is its average speed?",
 ]
 TASKS = {
-    "💬 Chat / سوال": "{x}",
-    "🔁 English → اردو": "Translate the following sentence into Urdu: «{x}»",
-    "🔁 اردو → English": "اس جملے کو انگریزی میں ترجمہ کریں: «{x}»",
-    "📝 خلاصہ (Summarise)": None,      # built by engine.summary_prompt with the chosen length
+    "Chat": "{x}",
+    "English → اردو": "Translate the following sentence into Urdu: «{x}»",
+    "اردو → English": "اس جملے کو انگریزی میں ترجمہ کریں: «{x}»",
+    "Summarise · خلاصہ": None,      # built by engine.summary_prompt with the chosen length
 }
-SUMMARISE = "📝 خلاصہ (Summarise)"
+SUMMARISE = "Summarise · خلاصہ"
+
+HEAD = """
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap" rel="stylesheet">
+<script>
+  // apply the saved (or system) colour scheme before first paint
+  (function () {
+    if (new URLSearchParams(location.search).has("__theme")) return;   // explicit ?__theme= wins
+    const saved = localStorage.getItem("ue-theme");
+    const dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const apply = () => document.body && document.body.classList.toggle("dark", dark);
+    if (document.body) apply(); else document.addEventListener("DOMContentLoaded", apply);
+  })();
+</script>
+"""
+
+TOGGLE_JS = """
+() => {
+  const dark = !document.body.classList.contains("dark");
+  document.body.classList.toggle("dark", dark);
+  localStorage.setItem("ue-theme", dark ? "dark" : "light");
+}
+"""
 
 CSS = """
-@import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600&family=Inter:wght@400;600;700&display=swap');
-:root { --brand: #0f766e; --brand-2: #14b8a6; }
-.gradio-container { max-width: 1180px !important; margin: auto; font-family: 'Inter', system-ui, sans-serif; }
-#hero { background: linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #14b8a6 100%); color: white;
-        border-radius: 18px; padding: 22px 28px; margin-bottom: 8px; box-shadow: 0 10px 30px rgba(15,118,110,.25); }
-#hero h1 { margin: 0; font-size: 1.75rem; font-weight: 700; color: white; }
-#hero .ur { font-family: 'Noto Nastaliq Urdu', serif; font-size: 1.5rem; direction: rtl; line-height: 2.3; }
-#hero p { margin: 4px 0 0; opacity: .92; color: white; }
-#hero .pills span { display: inline-block; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28);
-        border-radius: 999px; padding: 3px 11px; margin: 8px 6px 0 0; font-size: .82rem; }
-.urdu, .urdu * { font-family: 'Noto Nastaliq Urdu', serif !important; direction: rtl; text-align: right;
-        line-height: 2.25 !important; font-size: 1.06rem; }
-#chatbot .message { font-size: 1rem; }
-#chatbot .message:has(.urdu) { direction: rtl; }
-#sources { border-left: 4px solid var(--brand); background: rgba(20,184,166,.07); border-radius: 10px; padding: 4px 14px; }
-#sources .src-title { font-weight: 600; color: var(--brand); }
-#sources .src-text { font-family: 'Noto Nastaliq Urdu', serif; direction: rtl; text-align: right; line-height: 2.1;
-        font-size: .92rem; opacity: .9; }
-#input textarea { font-size: 1.05rem; }
-#input textarea:lang(ur), .rtl textarea { direction: rtl; font-family: 'Noto Nastaliq Urdu', serif; }
-.chip button { border-radius: 999px !important; }
-.ex-ur button, .ex-ur { font-family: 'Noto Nastaliq Urdu', serif !important; direction: rtl; }
+:root { --ue-accent: #2f5bea; --ue-accent-soft: rgba(47,91,234,.10); }
+.dark { --ue-accent: #7c9cff; --ue-accent-soft: rgba(124,156,255,.14); }
+
+/* full-screen layout */
+.gradio-container { max-width: 100% !important; width: 100% !important; padding: 0 28px !important;
+                    font-family: 'Inter', system-ui, sans-serif !important; }
+.main, .wrap, .contain { max-width: 100% !important; }
 footer { display: none !important; }
-.stat { text-align: center; border-radius: 14px; padding: 14px; background: rgba(15,118,110,.08); }
-.stat b { font-size: 1.6rem; color: var(--brand); display: block; }
+
+/* top bar */
+#topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 4px 10px;
+          border-bottom: 1px solid var(--border-color-primary); margin-bottom: 14px; }
+#brand { display: flex; align-items: center; gap: 14px; }
+#brand .logo { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+               background: var(--ue-accent); color: #fff; font-family: 'Noto Nastaliq Urdu', serif;
+               font-size: 19px; line-height: 1; padding-bottom: 8px; letter-spacing: 1px; box-shadow: 0 6px 18px var(--ue-accent-soft); }
+#brand h1 { margin: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -.01em; color: var(--body-text-color); }
+#brand p { margin: 2px 0 0; font-size: .9rem; color: var(--body-text-color-subdued); }
+#brand .ur-inline { font-family: 'Noto Nastaliq Urdu', serif; }
+#brand .sep { opacity: .5; margin: 0 4px; }
+#theme-btn { max-width: 150px; min-width: 120px; border-radius: 999px !important; }
+
+/* chat */
+#chatbot { border-radius: 16px !important; border: 1px solid var(--border-color-primary) !important;
+           background: var(--background-fill-primary) !important; }
+#chatbot .message-content, #chatbot .message-content * { font-size: 17px !important; line-height: 1.7 !important; }
+#chatbot .prose, #chatbot .prose * { font-size: 17px !important; }
+#chatbot { --color-accent-soft: var(--ue-accent-soft); }
+.urdu, .urdu * { font-family: 'Noto Nastaliq Urdu', serif !important; direction: rtl; text-align: right;
+                 font-size: 19px !important; line-height: 2.3 !important; }
+
+/* composer */
+#composer { border: 1px solid var(--border-color-primary); border-radius: 16px; padding: 10px 12px;
+            background: var(--background-fill-primary); margin-top: 12px; gap: 10px; align-items: center; }
+#composer:focus-within { border-color: var(--ue-accent); box-shadow: 0 0 0 3px var(--ue-accent-soft); }
+#input, #input > *, #input label, #input .wrap, .dark #input, .dark #input > * {
+    background: transparent !important; border: none !important; box-shadow: none !important; }
+#input textarea { font-size: 17px !important; line-height: 1.6 !important; border: none !important;
+                  box-shadow: none !important; background: transparent !important; padding: 10px 6px !important; }
+#task-select { max-width: 210px; }
+#send-btn { border-radius: 12px !important; min-height: 46px; font-weight: 600; }
+.tool-btn button, .tool-btn { border-radius: 10px !important; }
+
+/* sidebar */
+.sidebar { font-size: 15px; }
+.sidebar .ex-btn { justify-content: flex-start !important; text-align: start !important; white-space: normal !important;
+                   font-weight: 400 !important; border-radius: 10px !important; }
+.sidebar .ex-ur { font-family: 'Noto Nastaliq Urdu', serif !important; direction: rtl; text-align: right !important;
+                  justify-content: flex-end !important; line-height: 2 !important; }
+.muted { color: var(--body-text-color-subdued); font-size: .85rem; }
+
+/* tabs */
+.tab-nav button { font-size: 15px !important; font-weight: 500 !important; }
+.tab-nav button.selected { color: var(--ue-accent) !important; border-color: var(--ue-accent) !important; }
 """
 
-HERO = """
-<div id="hero">
-  <h1>Urdu–English Compact Assistant <span class="ur">· اردو معاون</span></h1>
-  <p>Qwen2.5-0.5B → continual pre-training on 60 M Urdu/English tokens → bilingual instruction tuning
-     {rag_note}</p>
-  <div class="pills"><span>0.5 B parameters</span><span>runs on CPU</span><span>Urdu PPL 11.5 → 5.2</span>
-     <span>Judge 3.5 → 7.5 / 10</span>{rag_pill}</div>
-</div>
-"""
+
+def make_theme():
+    import gradio as gr
+
+    return gr.themes.Base(
+        primary_hue=gr.themes.Color(c50="#eef2ff", c100="#e0e7ff", c200="#c7d2fe", c300="#a5b4fc", c400="#7c9cff",
+                                    c500="#2f5bea", c600="#2648c9", c700="#1f3ba6", c800="#1b3187", c900="#172a6e",
+                                    c950="#0f1b47"),
+        neutral_hue="slate", radius_size="lg", text_size="lg",
+        font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"],
+    ).set(
+        body_background_fill="#f6f7fb", body_background_fill_dark="#0e1117",
+        background_fill_primary="#ffffff", background_fill_primary_dark="#161b22",
+        background_fill_secondary="#f8fafc", background_fill_secondary_dark="#1c2230",
+        border_color_primary="#e5e7eb", border_color_primary_dark="#2a3140",
+        block_border_width="0px", block_shadow="none",
+        button_primary_background_fill="#2f5bea", button_primary_background_fill_dark="#4c6ef5",
+        button_primary_background_fill_hover="#2648c9", button_primary_background_fill_hover_dark="#5f7ff7",
+        button_primary_text_color="#ffffff",
+        button_secondary_background_fill="#ffffff", button_secondary_background_fill_dark="#1c2230",
+        button_secondary_border_color="#e5e7eb", button_secondary_border_color_dark="#2a3140",
+        input_background_fill="#ffffff", input_background_fill_dark="#161b22",
+    )
 
 
 def wrap(text: str) -> str:
@@ -98,16 +158,6 @@ def unwrap(text) -> str:
     if text.startswith('<div class="urdu"'):
         text = text.split(">", 1)[1].rsplit("</div>", 1)[0].strip()
     return text
-
-
-def sources_html(sources) -> str:
-    if not sources:
-        return ""
-    items = "".join(
-        f'<p><span class="src-title">📚 {html.escape(s.title)}</span>'
-        f' · <a href="https://ur.wikipedia.org/wiki/{html.escape(s.title.replace(" ", "_"))}" target="_blank">'
-        f'ur.wikipedia</a><br><span class="src-text">{html.escape(s.text[:320])}…</span></p>' for s in sources)
-    return f'<div id="sources"><p><b>Answer grounded in Urdu Wikipedia</b></p>{items}</div>'
 
 
 def load_results() -> str:
@@ -131,71 +181,67 @@ def build_ui(eng: Engine, compare: Engine | None = None):
     import gradio as gr
 
     has_rag = eng.retriever is not None
-    hero = HERO.format(rag_note="+ Urdu Wikipedia retrieval for factual questions." if has_rag else ".",
-                       rag_pill="<span>📚 Wikipedia RAG</span>" if has_rag else "")
-    theme = gr.themes.Soft(primary_hue="teal", secondary_hue="emerald", neutral_hue="slate",
-                           radius_size="lg", font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"])
+    with gr.Blocks(title="Urdu–English Assistant", fill_height=True, fill_width=True) as demo:
+        # ---------------------------------------------------------------- top bar
+        with gr.Row(elem_id="topbar", equal_height=True):
+            gr.HTML('<div id="brand"><div class="logo">اب</div><div><h1>Urdu–English Assistant</h1>'
+                    '<p>English <span class="sep">·</span> <span class="ur-inline">اردو</span></p></div></div>')
+            theme_btn = gr.Button("◐  Light / Dark", elem_id="theme-btn", size="sm", variant="secondary", scale=0)
+        theme_btn.click(None, js=TOGGLE_JS)
 
-    with gr.Blocks(title="اردو–English Assistant") as demo:
-        gr.HTML(hero)
+        # ---------------------------------------------------------------- sidebar
+        with gr.Sidebar(open=True, width=300):
+            new_chat = gr.Button("＋  New chat", variant="primary")
+            gr.Markdown("#### Try asking")
+            ex_btns = [gr.Button(e, size="sm", variant="secondary",
+                                 elem_classes=["ex-btn"] + (["ex-ur"] if detect_language(e) == UR else []))
+                       for e in EXAMPLES]
+            with gr.Accordion("Settings", open=False):
+                use_rag = gr.Checkbox(has_rag, label="Knowledge lookup for factual questions", interactive=has_rag)
+                temp = gr.Slider(0.0, 1.2, 0.0, step=0.1, label="Creativity")
+                max_new = gr.Slider(32, 768, 320, step=32, label="Max answer length (tokens)")
+                system = gr.Textbox(DEFAULT_SYSTEM_PROMPT, label="System prompt", lines=3)
+            gr.Markdown('<p class="muted">Qwen2.5-0.5B, adapted to Urdu. Answers can contain mistakes.</p>')
+
+        # ---------------------------------------------------------------- main area
         with gr.Tabs():
-            # ------------------------------------------------------------------ chat
-            with gr.Tab("💬 Chat · گفتگو"):
-                with gr.Row(equal_height=False):
-                    with gr.Column(scale=7):
-                        chatbot = gr.Chatbot(elem_id="chatbot", height=500, show_label=False,
-                                             placeholder="<div style='text-align:center;opacity:.7'>"
-                                                         "<h3>Ask in Urdu or English</h3>"
-                                                         "<p class='urdu'>اردو یا انگریزی میں سوال پوچھیں</p></div>")
-                        sources = gr.HTML()
-                        with gr.Row():
-                            task = gr.Dropdown(list(TASKS), value=list(TASKS)[0], show_label=False, scale=2,
-                                               container=False)
-                            box = gr.Textbox(placeholder="یہاں لکھیں… / Type here…", show_label=False, lines=1,
-                                             max_lines=8, scale=7, elem_id="input", autofocus=True,
-                                             container=False, rtl=False)
-                            send = gr.Button("Send ➤", variant="primary", scale=1, min_width=90)
-                        sum_len = gr.Slider(1, 10, 2, step=1, visible=False, interactive=True,
-                                            label="Summary length (sentences) · خلاصہ کتنے جملوں میں")
-                        with gr.Row():
-                            stop = gr.Button("■ Stop", size="sm", variant="secondary")
-                            retry = gr.Button("↻ Regenerate", size="sm", variant="secondary")
-                            clear = gr.Button("🗑 New chat", size="sm", variant="secondary")
-                    with gr.Column(scale=3, min_width=260):
-                        gr.Markdown("**Try an example**")
-                        ex_ur = gr.Dataset(components=[gr.Textbox(visible=False)], samples=[[e] for e in EXAMPLES_UR],
-                                           type="values", elem_classes=["ex-ur"], label="اردو")
-                        ex_en = gr.Dataset(components=[gr.Textbox(visible=False)], samples=[[e] for e in EXAMPLES_EN],
-                                           type="values", label="English")
-                        with gr.Accordion("⚙️ Settings", open=False):
-                            use_rag = gr.Checkbox(has_rag, label="📚 Use Urdu Wikipedia for factual questions",
-                                                  interactive=has_rag)
-                            temp = gr.Slider(0.0, 1.2, 0.0, step=0.1, label="Creativity (temperature, 0 = most accurate)")
-                            max_new = gr.Slider(32, 768, 320, step=32, label="Max answer length (tokens)")
-                            system = gr.Textbox(DEFAULT_SYSTEM_PROMPT, label="System prompt", lines=3)
-                        gr.Markdown("<small>A 0.5 B model can still be wrong: check important facts. "
-                                    "Wikipedia grounding is used only for Urdu factual questions.</small>")
+            with gr.Tab("Chat"):
+                chatbot = gr.Chatbot(elem_id="chatbot", height="calc(100vh - 300px)", show_label=False,
+                                     autoscroll=True,
+                                     placeholder="<div style='text-align:center;opacity:.75;padding-top:8vh'>"
+                                                 "<h2 style='margin-bottom:4px'>How can I help?</h2>"
+                                                 "<p class='urdu' style='text-align:center'>آپ کی کیا مدد کر سکتا ہوں؟</p>"
+                                                 "</div>")
+                with gr.Row(elem_id="composer", equal_height=True):
+                    task = gr.Dropdown(list(TASKS), value="Chat", show_label=False, container=False,
+                                       elem_id="task-select", scale=0, min_width=190)
+                    box = gr.Textbox(placeholder="Message in Urdu or English…  ·  یہاں لکھیں", show_label=False,
+                                     lines=1, max_lines=10, scale=8, elem_id="input", autofocus=True, container=False)
+                    send = gr.Button("Send", variant="primary", elem_id="send-btn", scale=0, min_width=100)
+                sum_len = gr.Slider(1, 10, 2, step=1, visible=False, label="Summary length (sentences)")
+                with gr.Row():
+                    stop = gr.Button("Stop", size="sm", variant="secondary", elem_classes=["tool-btn"], scale=0)
+                    retry = gr.Button("Regenerate", size="sm", variant="secondary", elem_classes=["tool-btn"], scale=0)
 
                 def user_turn(msg, hist, task_name, n_sum):
                     msg = (msg or "").strip()
                     if not msg:
                         return gr.update(), hist
-                    content = summary_prompt(msg, int(n_sum)) if task_name == SUMMARISE else TASKS[task_name].format(x=msg)
+                    content = summary_prompt(msg, int(n_sum)) if task_name == SUMMARISE \
+                        else TASKS[task_name].format(x=msg)
                     return "", hist + [{"role": "user", "content": wrap(content)}]
 
                 def bot_turn(hist, sys_prompt, rag, t, n):
                     if not hist or hist[-1]["role"] != "user":
-                        yield hist, gr.update()
+                        yield hist
                         return
                     msgs = [{"role": "system", "content": sys_prompt}] if sys_prompt.strip() else []
                     msgs += [{"role": m["role"], "content": unwrap(m["content"])} for m in hist
                              if m.get("role") in ("user", "assistant")]
                     hist = hist + [{"role": "assistant", "content": "…"}]
-                    src = []
-                    for partial, src in eng.stream(msgs, int(n), float(t), bool(rag)):
+                    for partial, _ in eng.stream(msgs, int(n), float(t), bool(rag)):
                         hist[-1]["content"] = wrap(partial)
-                        yield hist, sources_html(src)
-                    yield hist, sources_html(src)
+                        yield hist
 
                 def drop_last_answer(hist):
                     while hist and hist[-1]["role"] == "assistant":
@@ -203,57 +249,52 @@ def build_ui(eng: Engine, compare: Engine | None = None):
                     return hist
 
                 gen_inputs = [chatbot, system, use_rag, temp, max_new]
+                turn_inputs = [box, chatbot, task, sum_len]
                 task.change(lambda t: gr.update(visible=t == SUMMARISE), task, sum_len, queue=False)
-                ev1 = box.submit(user_turn, [box, chatbot, task, sum_len], [box, chatbot], queue=False).then(
-                    bot_turn, gen_inputs, [chatbot, sources])
-                ev2 = send.click(user_turn, [box, chatbot, task, sum_len], [box, chatbot], queue=False).then(
-                    bot_turn, gen_inputs, [chatbot, sources])
-                ev3 = retry.click(drop_last_answer, chatbot, chatbot, queue=False).then(
-                    bot_turn, gen_inputs, [chatbot, sources])
+                ev1 = box.submit(user_turn, turn_inputs, [box, chatbot], queue=False).then(bot_turn, gen_inputs, chatbot)
+                ev2 = send.click(user_turn, turn_inputs, [box, chatbot], queue=False).then(bot_turn, gen_inputs, chatbot)
+                ev3 = retry.click(drop_last_answer, chatbot, chatbot, queue=False).then(bot_turn, gen_inputs, chatbot)
                 stop.click(None, None, None, cancels=[ev1, ev2, ev3])
-                clear.click(lambda: ([], ""), None, [chatbot, sources], queue=False)
-                ex_ur.click(lambda v: v[0], ex_ur, box, queue=False)
-                ex_en.click(lambda v: v[0], ex_en, box, queue=False)
+                new_chat.click(lambda: ([], ""), None, [chatbot, box], queue=False)
+                for b, e in zip(ex_btns, EXAMPLES):
+                    b.click(lambda e=e: (e, "Chat"), None, [box, task], queue=False)
 
-            # ------------------------------------------------------------------ compare
             if compare is not None:
-                with gr.Tab("⚖️ Compare models"):
-                    q = gr.Textbox(label="Prompt", placeholder=EXAMPLES_UR[0], lines=2)
+                with gr.Tab("Compare models"):
+                    q = gr.Textbox(label="Prompt", placeholder=EXAMPLES[0], lines=3)
                     go = gr.Button("Generate both", variant="primary")
                     with gr.Row():
-                        a = gr.Markdown(label="CPT → SFT (final)")
-                        b = gr.Markdown(label="base → SFT (Q2)")
+                        a = gr.Markdown()
+                        b = gr.Markdown()
 
                     def both(prompt):
                         msgs = [{"role": "system", "content": DEFAULT_SYSTEM_PROMPT}, {"role": "user", "content": prompt}]
                         ra = rb = ""
                         for ra, _ in eng.stream(msgs, rag=False):
-                            yield f"### CPT → SFT (final)\n{wrap(ra)}", ""
+                            yield f"#### CPT → SFT (final)\n{wrap(ra)}", ""
                         for rb, _ in compare.stream(msgs, rag=False):
-                            yield f"### CPT → SFT (final)\n{wrap(ra)}", f"### base → SFT (Q2)\n{wrap(rb)}"
+                            yield f"#### CPT → SFT (final)\n{wrap(ra)}", f"#### base → SFT\n{wrap(rb)}"
 
                     go.click(both, q, [a, b])
 
-            # ------------------------------------------------------------------ results / about
-            with gr.Tab("📊 Results"):
+            with gr.Tab("Evaluation"):
                 gr.Markdown(load_results())
-                for fig in ("eval_judge_scores.png", "eval_perplexity.png", "cpt_ablation_ppl.png"):
-                    p = REPO_ROOT / "report" / "figures" / fig
-                    if p.exists():
-                        gr.Image(str(p), show_label=False, interactive=False)
-            with gr.Tab("ℹ️ About"):
+                with gr.Row():
+                    for fig in ("eval_judge_scores.png", "eval_perplexity.png", "cpt_ablation_ppl.png"):
+                        p = REPO_ROOT / "report" / "figures" / fig
+                        if p.exists():
+                            gr.Image(str(p), show_label=False, interactive=False)
+            with gr.Tab("About"):
                 gr.Markdown(f"""
-**Model:** `{eng.model_id}` · device: `{eng.device}` · retrieval: {'on' if has_rag else 'off'}
+### Model
+`{eng.model_id}` — Qwen2.5-0.5B, continually pre-trained on Urdu (70 %) and English (30 %) text, then
+instruction-tuned on 40 k bilingual conversations.
 
-**Pipeline.** Qwen2.5-0.5B → CPT with LoRA (+ embeddings) on 60 M tokens (70 % Urdu, 30 % English replay)
-→ SFT on 40 k bilingual ChatML conversations → optional retrieval from 257 k Urdu Wikipedia passages (BM25 with
-phrase matching and title linking) for factual Urdu questions.
-
-**Tips.** Ask in Urdu for an Urdu answer and in English for an English one. Keep temperature at 0 for facts,
-raise it for creative writing. Use the task menu for translation and summarisation (choose the summary length
-with the slider, or just write e.g. "اس متن کا ایک جملے میں خلاصہ لکھیں" / "summarize in 5 sentences" in chat).
+### Tips
+Ask in Urdu for an Urdu answer and in English for an English one. Use the menu next to the message box for
+translation and summaries (choose the number of sentences), or simply write the request in the chat.
 """)
-    demo.launch_kwargs = {"theme": theme, "css": CSS}   # gradio 6: styling is passed to launch()
+    demo.launch_kwargs = {"theme": make_theme(), "css": CSS, "head": HEAD}   # gradio 6: styling goes to launch()
     return demo
 
 
