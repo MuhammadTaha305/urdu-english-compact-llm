@@ -21,7 +21,12 @@ class Answer:
 
 
 class Engine:
-    def __init__(self, model_id: str, device: str | None = None, use_rag: bool = True, index_dir=None):
+    def __init__(self, model_id: str, device: str | None = None, use_rag: bool = True, index_dir=None,
+                 expand_query: bool = False):
+        # expand_query (search with the model's own first guess) raised retriever recall 80 -> 86 %
+        # but lowered answer accuracy: a wrong guess ("لاہور" for the capital) pulls in a
+        # passage that the model then repeats. Off by default.
+        self.expand_query = expand_query
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -50,8 +55,17 @@ class Engine:
         if rag and self.retriever is not None and messages and messages[-1]["role"] == "user":
             from ..rag import build_rag_prompt, retrieve_for
 
+            from ..rag import should_retrieve
+
             q = messages[-1]["content"]
-            sources = retrieve_for(self.retriever, q)
+            hint = None
+            if self.expand_query and should_retrieve(q):   # the model's own guess expands the query
+                kw, n = self._gen_kwargs([{"role": "user", "content": q}], 48, 0.0)
+                import torch
+
+                with torch.no_grad():
+                    hint = self.tok.decode(self.model.generate(**kw)[0, n:], skip_special_tokens=True)
+            sources = retrieve_for(self.retriever, q, hint=hint)
             if sources:
                 messages = messages[:-1] + [{"role": "user", "content": build_rag_prompt(q, sources)}]
         return messages, sources

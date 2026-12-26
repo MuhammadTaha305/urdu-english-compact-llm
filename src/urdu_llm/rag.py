@@ -51,8 +51,14 @@ _WORD = re.compile(r"[\w\u064B-\u065F\u0670\u06D6-\u06ED]+", re.UNICODE)
 _BAD_TITLE = re.compile(r"^(فہرست|وثق|ویکیپیڈیا|سانچہ|زمرہ)")
 
 
+# Arabic-article compounds written both joined and split ("دار الحکومت" / "دارالحکومت",
+# "بحر الکاہل", "بین الاقوامی", "عبد الرحمن"): always join them.
+_JOIN = re.compile(r"(?<![\w\u0600-\u06FF])(دار|بحر|بین|فی|عبد|بیت|دار) (ال)")
+
+
 def words(text: str) -> list[str]:
-    return _WORD.findall(normalize(text).lower())
+    text = _JOIN.sub(r"\1\2", normalize(text).lower())
+    return _WORD.findall(text)
 
 
 def tokenize(text: str) -> list[str]:
@@ -95,7 +101,7 @@ def _passages(title: str, text: str, words_per: int, max_passages: int, min_char
 
 
 def build_index(parquet: Path | None = None, out_dir: Path = DEFAULT_INDEX, words_per: int = 100,
-                max_passages: int = 3, min_chars: int = 250) -> Path:
+                max_passages: int = 6, min_chars: int = 250) -> Path:
     import numpy as np
     import scipy.sparse as sp
 
@@ -123,7 +129,7 @@ def build_index(parquet: Path | None = None, out_dir: Path = DEFAULT_INDEX, word
             cols += list(counts)
             vals += list(counts.values())
             lengths.append(len(toks))
-            meta.append({"title": title, "text": passage, "part": p_i})
+            meta.append({"title": title, "text": passage, "part": p_i, "alen": len(text)})
 
     tf = sp.csr_matrix((np.array(vals, dtype=np.float32), (np.array(rows), np.array(cols))),
                        shape=(len(meta), N_BUCKETS))
@@ -151,7 +157,8 @@ class Hit:
 class Retriever:
     """BM25 (k1 = 1.2, b = 0.75), precomputed as one sparse passage x term weight matrix."""
 
-    def __init__(self, index_dir: Path = DEFAULT_INDEX, k1: float = 1.2, b: float = 0.75):
+    def __init__(self, index_dir: Path = DEFAULT_INDEX, k1: float = 1.2, b: float = 0.75,
+                 pop_weight: float = 0.3):
         import numpy as np
         import scipy.sparse as sp
 
@@ -165,6 +172,10 @@ class Retriever:
         norm = k1 * (1 - b + b * lengths / lengths.mean())
         w = tf.data * (k1 + 1) / (tf.data + norm[tf.row])
         self.weights = sp.csc_matrix((w.astype(np.float32), (tf.row, tf.col)), shape=tf.shape)
+        # Popularity prior: long articles are the central ones ("کراچی", "ماؤنٹ ایورسٹ", "محمد اقبال");
+        # short stubs that happen to share the question's words should not beat them.
+        alen = np.array([p.get("alen", 1000) for p in self.passages], dtype=np.float32)
+        self.prior = 1 + pop_weight * np.log1p(alen / 2000)
         # exact-title lookup -> first passage of the article
         self.titles: dict[str, int] = {}
         for i, p in enumerate(self.passages):
@@ -202,7 +213,7 @@ class Retriever:
         terms = self._query_terms(query)
         if not terms:
             return []
-        scores = np.asarray(self.weights[:, terms] @ self.idf[terms]).ravel()
+        scores = np.asarray(self.weights[:, terms] @ self.idf[terms]).ravel() * self.prior
         bonus = self.title_matches(query)
         for idx, b in bonus.items():
             scores[idx] += b
@@ -235,12 +246,42 @@ def should_retrieve(question: str) -> bool:
     return len(question.split()) <= 40
 
 
-def build_rag_prompt(question: str, hits: list[Hit]) -> str:
-    ctx = "\n\n".join(f"{h.title}: {h.text}" for h in hits)
+_SENT = re.compile(r"(?<=[۔؟!?.])\s+")
+
+
+def select_sentences(question: str, hits: list[Hit], max_sents: int = 4) -> list[tuple[str, str]]:
+    """The sentences that share the most (content-word) terms with the question, in reading order.
+
+    A 0.5 B model reads a few focused sentences far better than 300 words of loosely related text.
+    The first sentence of each article (its definition) gets a small bonus.
+    """
+    q = {t for t in tokenize(question) if "_" not in t}
+    scored = []
+    for h_i, h in enumerate(hits):
+        for s_i, sent in enumerate(_SENT.split(h.text)):
+            if len(sent.split()) < 3:
+                continue
+            terms = set(tokenize(h.title + " " + sent))
+            score = len(q & terms) + (0.5 if s_i == 0 else 0) - 0.1 * h_i
+            scored.append((score, h_i, s_i, h.title, sent.strip()))
+    best = sorted(scored, key=lambda x: -x[0])[:max_sents]
+    return [(t, s) for _, _, _, t, s in sorted(best, key=lambda x: (x[1], x[2]))]
+
+
+def build_rag_prompt(question: str, hits: list[Hit], max_sents: int = 6, style: str | None = None) -> str:
+    import os
+
+    style = style or os.environ.get("URDU_RAG_STYLE", "instruction")
+    sents = select_sentences(question, hits, max_sents)
+    ctx = "\n".join(f"- {s}" for _, s in sents) if sents else "\n\n".join(f"{h.title}: {h.text}" for h in hits)
+    if style == "sandwich":   # question before and after the context (tested: 40 % vs 52 %, not used)
+        return (f"سوال: {question}\n\nاس سوال کا جواب نیچے دی گئی معلومات میں ہے:\n{ctx}\n\n"
+                f"اوپر دی گئی معلومات کی بنیاد پر مختصر جواب دیں۔ سوال: {question}")
     return f"{RAG_INSTRUCTION_UR}\n\nمعلومات:\n{ctx}\n\nسوال: {question}"
 
 
-def retrieve_for(retriever: Retriever, question: str, k: int = 2, min_rel: float = 0.5) -> list[Hit]:
+def retrieve_for(retriever: Retriever, question: str, k: int = 3, min_rel: float = 0.5,
+                 hint: str | None = None) -> list[Hit]:
     """Top passages if a top hit's article is named in the question or the best passage covers enough of it.
 
     ``min_rel`` = best score / score of a passage containing every query term; 0.5 keeps the
@@ -254,8 +295,19 @@ def retrieve_for(retriever: Retriever, question: str, k: int = 2, min_rel: float
         return []
     if not any(h.title_match for h in hits) and hits[0].score / bound < min_rel:
         return []
-    keep = [h for h in hits if h.score >= 0.7 * hits[0].score]
-    return keep[:k]
+    keep = [h for h in hits if h.score >= 0.7 * hits[0].score][:k]
+    if hint:
+        # Query expansion with the model's own first guess ("علامہ اقبال" for the national poet):
+        # interleave its hits with the question-only hits, so a wrong guess cannot take over.
+        extra = retriever.search(f"{question} {hint}", k)
+        merged, seen = [], set()
+        for pair in zip(extra + [None] * k, keep + [None] * k):
+            for h in pair:
+                if h is not None and (h.title, h.text[:40]) not in seen:
+                    seen.add((h.title, h.text[:40]))
+                    merged.append(h)
+        keep = merged[:k]
+    return keep
 
 
 def main() -> None:

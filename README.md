@@ -231,12 +231,17 @@ prompt; arithmetic, open-ended, translation and summarisation prompts are left a
 short-answer benchmark ([`eval_prompts/urdu_factual_qa.jsonl`](eval_prompts/urdu_factual_qa.jsonl),
 `python -m urdu_llm.eval.factual`, string-match scoring, no judge):
 
-| Final model (CPT → SFT) | Urdu factual accuracy |
-|---|---:|
-| without retrieval | 18 % (9 / 50) |
-| **with Urdu Wikipedia retrieval** | **50 % (25 / 50)** |
+| Final model (CPT → SFT) | Answer in retrieved text | Urdu factual accuracy |
+|---|---:|---:|
+| without retrieval | — | 18 % (9 / 50) |
+| + retrieval v1 (BM25, 2 passages) | 70 % | 50 % (25 / 50) |
+| **+ retrieval v2** (popularity prior, 6 passages/article indexed, "دار الحکومت" compound folding, 3 passages → 6 best sentences) | **80 %** | **52 % (26 / 50)** |
+| retrieval v2, question-before-and-after prompt | 80 % | 40 % (20 / 50) |
+| retrieval v2 + query expansion with the model's own guess | 86 % | worse (a wrong guess pulls in a misleading passage) |
 
-Retriever recall on the same set: the answer is in the retrieved passages for 70 % of questions.
+Retrieval now finds the answer for 80 % of the questions, but the 0.5 B model extracts it correctly only about
+two times in three: the remaining errors are **reading** errors (it picks the wrong name from the context), which
+only training can fix (see v2 recipe, and the suggestion below).
 
 **2. SFT v2 recipe (Kaggle `STAGE = "sft_v2"`, [`configs/sft/sft_v2.yaml`](configs/sft/sft_v2.yaml)).**
 * *Data:* in UrSum the "summary" is the BBC teaser of the **full** article; after truncation to 200 words a median
@@ -245,6 +250,8 @@ Retriever recall on the same set: the answer is in the retrieved passages for 70
 * *Training:* full fine-tuning instead of LoRA r = 64, NEFTune noise (α = 5), 3 epochs, LR 2e-5
   (~6 h on 2 × T4). Pushed to `<user>/urdu-english-qwen2.5-0.5b-sft-v2`; v1 stays untouched.
   Evaluate with `python -m urdu_llm.eval.factual --model <user>/urdu-english-qwen2.5-0.5b-sft-v2 --tag v2`.
+* *Next step if time allows:* add retrieval-format examples (Wikipedia passage + question → short answer) to the
+  SFT data, so the model learns to copy the answer from the context; this targets exactly the reading errors above.
 
 ## Demo
 

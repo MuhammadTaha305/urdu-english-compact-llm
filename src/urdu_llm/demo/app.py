@@ -113,9 +113,14 @@ def load_results() -> str:
     p = REPO_ROOT / "report" / "results" / "eval_summary.md"
     md = p.read_text(encoding="utf-8") if p.exists() else "_No evaluation summary found._"
     f = REPO_ROOT / "report" / "results" / "factual_final.json"
+    f2 = REPO_ROOT / "report" / "results" / "factual_rag_v2.json"
     if f.exists():
         r = json.loads(f.read_text(encoding="utf-8"))["results"]
-        rows = "\n".join(f"| {m} | {v['accuracy'] * 100:.0f} % ({v['correct']}/{v['n']}) |" for m, v in r.items())
+        if f2.exists():
+            r["rag v2 (current)"] = json.loads(f2.read_text(encoding="utf-8"))["results"]["rag"]
+        names = {"plain": "model only", "rag": "rag v1"}
+        rows = "\n".join(f"| {names.get(m, m)} | {v['accuracy'] * 100:.0f} % ({v['correct']}/{v['n']}) |"
+                         for m, v in r.items())
         md = ("## Urdu factual accuracy (50 short-answer questions)\n\n| Mode | Accuracy |\n|---|---:|\n"
               + rows + "\n\n" + md)
     return md

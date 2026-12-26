@@ -1,0 +1,11 @@
+{
+ "model": "arehmanshahliani/urdu-english-qwen2.5-0.5b-sft",
+ "results": {
+  "rag": {
+   "accuracy": 0.4,
+   "correct": 20,
+   "n": 50,
+   "seconds": 390
+  }
+ }
+}
