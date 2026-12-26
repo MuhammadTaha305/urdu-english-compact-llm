@@ -286,12 +286,12 @@ every number in the report can be traced back to an exact configuration.
 
 | Part | Content | Status |
 |---|---|---|
-| 0 | Repository scaffold, configs, shared utilities, tests, Kaggle runner | ✅ done |
-| 1 | Data curation: Urdu CPT corpus, English replay, mixes, SFT set, eval prompts, statistics | ✅ done |
-| 2 | Continual pre-training (main run + Q1 ablations), loss curves | ✅ done |
-| 3 | Supervised fine-tuning (from CPT and from base), stop-token calibration | ✅ done |
-| 4 | Evaluation: perplexity, LLM-as-a-judge, language consistency, ablation analysis | ✅ done |
-| 5 | Hugging Face Hub weights, Gradio demo, technical report | ✅ done |
+| 0 | Repository scaffold, configs, shared utilities, tests, Kaggle runner | done |
+| 1 | Data curation: Urdu CPT corpus, English replay, mixes, SFT set, eval prompts, statistics | done |
+| 2 | Continual pre-training (main run + Q1 ablations), loss curves | done |
+| 3 | Supervised fine-tuning (from CPT and from base), stop-token calibration | done |
+| 4 | Evaluation: perplexity, LLM-as-a-judge, language consistency, ablation analysis | done |
+| 5 | Hugging Face Hub weights, Gradio demo, technical report | done |
 
 ## Acknowledgements
 
