@@ -82,7 +82,7 @@ ChatML SFT conversations (58 % Urdu answers, 14 M tokens).
 | English replay | `python -m urdu_llm.data.build_english_replay` | FineWeb-Edu (70 %) + English Wikipedia (30 %), random parquet row-group sampling, English check, dedup |
 | CPT mixes | `python -m urdu_llm.data.build_mixes` | Token-level mixes `u70_main` (60 M) and nested ablation mixes `u50/u70/u90/u100` (20 M each), source-weighted |
 | SFT data | `python -m urdu_llm.data.build_sft` | Urdu-Instruct, Aya (Urdu), UrSum, SmolTalk → ChatML; language-consistency filter, length filter, dedup, 8-gram decontamination against the eval prompts |
-| Eval prompts | `python scripts/make_eval_prompts.py` | 60 original prompts: QA, summarisation, translation × Urdu/English, with references |
+| Eval prompts | [`eval_prompts/bilingual_prompts.jsonl`](eval_prompts/bilingual_prompts.jsonl) (versioned, no build step) | 60 original prompts: QA, summarisation, translation × Urdu/English, with references |
 | Report | `python -m urdu_llm.data.data_report` | Figures in `report/figures/data_*.png` and `report/DATA_CARD.md` |
 
 Design choices worth noting:
@@ -270,7 +270,7 @@ src/urdu_llm/
   lang.py           Urdu / English / mixed / Roman-Urdu script-based language ID
   chat.py           ChatML template (with assistant-token masking) used everywhere
   data/ cpt/ sft/ eval/ demo/    stage packages (filled in Parts 1–5)
-scripts/            command-line entry points (smoke_test.py, notebook generator, ...)
+scripts/            command-line entry points (build_data.sh, run_stage.py, smoke_test.py)
 notebooks/          kaggle_runner.ipynb - one launcher for all GPU stages
 eval_prompts/       curated bilingual evaluation prompts (versioned)
 report/             technical report sources + figures

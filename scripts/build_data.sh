@@ -25,7 +25,6 @@ if [ -z "${SKIP_CRAWL:-}" ] || [ ! -s "$RAW/express_urdu.jsonl" ]; then
 fi
 
 # 2. Processed datasets --------------------------------------------------------
-python scripts/make_eval_prompts.py
 python -m urdu_llm.data.build_urdu_corpus
 python -m urdu_llm.data.build_english_replay
 python -m urdu_llm.data.build_mixes
