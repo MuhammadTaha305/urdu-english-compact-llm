@@ -122,8 +122,12 @@ body[data-page="chat"] #page-chat { display: flex !important; }
 body[data-page="compare"] #page-compare, body[data-page="evaluation"] #page-evaluation,
 body[data-page="about"] #page-about { display: flex !important; }
 .ue-doc { background: var(--ue-panel); border-radius: 18px; padding: clamp(18px, 3vw, 40px) !important; }
-.ue-doc .prose { max-width: 78ch; font-size: 1.02rem; }
-.ue-doc table { font-variant-numeric: tabular-nums; }
+.ue-doc .prose { font-size: 1.02rem; }
+.ue-doc .prose :is(p, li) { max-width: 78ch; }
+/* wide tables use the whole page and scroll sideways on small screens instead of squeezing their words */
+.ue-doc .prose table { display: block; border: 0; padding: 0; width: max-content; max-width: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.ue-doc .prose :is(th, td) { padding: 10px 12px; word-break: normal; overflow-wrap: normal; vertical-align: bottom; }
+.ue-doc .prose td, .ue-doc .prose :is(th, td):first-child { white-space: nowrap; }
 .ue-doc :is(table, tr, th, td) { border-color: var(--ue-line) !important; }
 .gradio-container input[type="range"] { --neutral-200: var(--ue-line); }
 
