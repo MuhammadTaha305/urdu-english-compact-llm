@@ -186,7 +186,7 @@ def build_ui(eng: Engine, compare: Engine | None = None):
         with gr.Column(elem_id="page-about", elem_classes=["ue-page", "ue-doc"]):
             gr.Markdown(f"""
 ### Model
-`{eng.model_id}` — Qwen2.5-0.5B, continually pre-trained on Urdu (70 %) and English (30 %) text, then
+`{eng.model_id.rstrip('/').split('/')[-1]}` — Qwen2.5-0.5B, continually pre-trained on Urdu (70 %) and English (30 %) text, then
 instruction-tuned on 40 k bilingual conversations.
 
 ### Tips
