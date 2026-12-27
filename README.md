@@ -224,36 +224,14 @@ agree closely (Pearson r = 0.97, same preference on 97 % of answer pairs).
 The v1 model writes fluent Urdu but often gets **facts** wrong (e.g. "the capital of Pakistan is Lahore"): a
 0.5 B model stores little world knowledge, and part of the SFT data taught it to invent details. Two fixes:
 
-**1. Retrieval from Urdu Wikipedia (works now, no retraining).** `python -m urdu_llm.rag build` indexes
-257 k passages of the Urdu Wikipedia dump (BM25 with content-word bigrams, so "پاکستان کا قومی شاعر" matches
-"پاکستان کے قومی شاعر", plus exact-title linking). For Urdu factual questions the best passages are put into the
-prompt; arithmetic, open-ended, translation and summarisation prompts are left alone. On a new 50-question Urdu
-short-answer benchmark ([`eval_prompts/urdu_factual_qa.jsonl`](eval_prompts/urdu_factual_qa.jsonl),
-`python -m urdu_llm.eval.factual`, string-match scoring, no judge):
-
-| Final model (CPT → SFT) | Answer in retrieved text | Urdu factual accuracy |
-|---|---:|---:|
-| without retrieval | — | 18 % (9 / 50) |
-| + retrieval v1 (BM25, 2 passages) | 70 % | 50 % (25 / 50) |
-| **+ retrieval v2** (popularity prior, 6 passages/article indexed, "دار الحکومت" compound folding, 3 passages → 6 best sentences) | **80 %** | **52 % (26 / 50)** |
-| retrieval v2, question-before-and-after prompt | 80 % | 40 % (20 / 50) |
-| retrieval v2 + query expansion with the model's own guess | 86 % | worse (a wrong guess pulls in a misleading passage) |
-
-Retrieval now finds the answer for 80 % of the questions, but the 0.5 B model extracts it correctly only about
-two times in three: the remaining errors are **reading** errors (it picks the wrong name from the context), which
-only training can fix (see v2 recipe, and the suggestion below).
-
-**2. SFT v2 recipe (Kaggle `STAGE = "sft_v2"`, [`configs/sft/sft_v2.yaml`](configs/sft/sft_v2.yaml)).**
+**1. SFT v2 recipe (Kaggle `STAGE = "sft_v2"`, [`configs/sft/sft_v2.yaml`](configs/sft/sft_v2.yaml)).**
 * *Data:* in UrSum the "summary" is the BBC teaser of the **full** article; after truncation to 200 words a median
   50 % of its content words are not in the prompt, so 2,022 of 2,936 pairs taught the model to make things up.
   They are dropped (`data.min_summary_coverage: 0.6`).
 * *Training:* full fine-tuning instead of LoRA r = 64, NEFTune noise (α = 5), 3 epochs, LR 2e-5
   (~6 h on 2 × T4). Pushed to `<user>/urdu-english-qwen2.5-0.5b-sft-v2`; v1 stays untouched.
-  Evaluate with `python -m urdu_llm.eval.factual --model <user>/urdu-english-qwen2.5-0.5b-sft-v2 --tag v2`.
-* *Next step if time allows:* add retrieval-format examples (Wikipedia passage + question → short answer) to the
-  SFT data, so the model learns to copy the answer from the context; this targets exactly the reading errors above.
 
-**3. Decoding and summarisation fixes (inference only).** The demo used `repetition_penalty=1.1`, which in
+**2. Decoding and summarisation fixes (inference only).** The demo used `repetition_penalty=1.1`, which in
 Hugging Face also penalises the *prompt's* tokens, so summaries and translations were pushed away from the source
 text (short answers, and invented facts such as a general who is not in the article). The engine now decodes
 without it and stops at the first repeated sentence instead. For summaries the length is chosen by the
@@ -268,17 +246,15 @@ judge scores (Stage 4) were generated with `repetition_penalty=1.1`.
 ## Demo
 
 ```bash
-python -m urdu_llm.rag build                # once: Urdu Wikipedia index (~2.5 min, 250 MB in outputs/rag_index)
-python -m urdu_llm.demo.app                 # final model + retrieval, http://127.0.0.1:7860 (CPU is fine)
-python -m urdu_llm.demo.app --no-rag        # model only
-python -m urdu_llm.demo.app --compare       # + side-by-side tab with the base → SFT baseline (Q2)
+python -m urdu_llm.demo.app                 # final model, http://127.0.0.1:7860 (CPU is fine)
+python -m urdu_llm.demo.app --compare       # + side-by-side page with the base → SFT baseline (Q2)
 python -m urdu_llm.demo.app --share         # temporary public gradio.live link
 ```
 
-Full-screen chat UI with light and dark mode (remembered per browser): slim top bar, collapsible sidebar (new
-chat, example prompts, settings), large chat area with Nastaliq right-to-left rendering for Urdu, and a task menu
-next to the message box (chat / English→Urdu / Urdu→English / summarise with a 1–10 sentence slider). Retrieval
-and the summary guard run silently behind the answers. Evaluation and About tabs show the results.
+Full-screen chat with light and dark mode (remembered per browser): a header with page navigation, a collapsible
+panel with example prompts and settings, Nastaliq right-to-left rendering for Urdu, and task buttons above the
+message box (chat / English→Urdu / Urdu→English / summarise with a 1–10 sentence slider). The summary guard runs
+silently behind the answers. The Evaluation and About pages show the results.
 
 ## Repository layout
 
