@@ -190,4 +190,26 @@ body[data-page="about"] #page-about { display: flex !important; }
 .ue-empty p { position: relative; }
 .ue-empty p { margin: 0; font-size: 1.08rem; }
 .ue-empty .ue-hello { font: 600 clamp(40px, 6vw, 68px)/2.5 'Noto Nastaliq Urdu', serif; color: var(--ue-accent); }
+
+/* ---- composer ---- */
+#composer { flex: none !important; gap: 10px; padding: 12px 18px 16px; border-top: 1px solid var(--ue-line); }
+#task { padding: 0; border: 0; background: none; }
+#task .wrap { gap: 6px; }
+#task label { padding: 6px 14px; border: 1px solid var(--ue-line); border-radius: 999px; background: none; box-shadow: none;
+              color: var(--ue-soft); font-size: .93rem; font-weight: 600; line-height: 1.6; cursor: pointer; }
+#task label:hover { color: var(--ue-ink); }
+#task label.selected { background: var(--ue-accent); border-color: var(--ue-accent); color: var(--ue-on-accent); }
+#task label:focus-within { outline: 2px solid var(--ue-accent); outline-offset: 2px; }
+#task input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#task label span { margin: 0; color: inherit; }
+#write { align-items: flex-end; gap: 12px; flex-wrap: nowrap; }
+#input { flex: 1; min-width: 0 !important; padding: 0; border: 0; background: none; }
+#input textarea { font: 400 17px/1.7 var(--ue-font); padding: 11px 18px; border: 1px solid var(--ue-line); border-radius: 14px;
+                  background: var(--ue-ask); color: var(--ue-ink); box-shadow: none; unicode-bidi: plaintext; text-align: start; }
+#input textarea:focus { border-color: var(--ue-accent); }
+#input textarea::placeholder { color: var(--ue-soft); opacity: 1; }
+#send-btn, #stop-btn { flex: none; width: 52px; min-width: 52px; height: 52px; padding: 0; border-radius: 50%; font-size: 0; }
+#send-btn::before { content: ''; width: 22px; height: 22px; background: currentColor;
+    clip-path: polygon(50% 0, 100% 50%, 86% 64%, 60% 38%, 60% 100%, 40% 100%, 40% 38%, 14% 64%, 0 50%); }
+#stop-btn::before { content: ''; width: 16px; height: 16px; border-radius: 3px; background: currentColor; }
 """
