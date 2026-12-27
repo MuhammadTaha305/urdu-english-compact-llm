@@ -240,3 +240,37 @@ body[data-page="about"] #page-about { display: flex !important; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: .01ms !important; } }
 """
+
+
+def make_theme():
+    import gradio as gr
+
+    both = {   # same variable in both modes; the variable itself changes under .dark
+        "body_background_fill": "var(--ue-page)", "body_text_color": "var(--ue-ink)",
+        "body_text_color_subdued": "var(--ue-soft)",
+        "background_fill_primary": "var(--ue-panel)", "background_fill_secondary": "var(--ue-page)",
+        "border_color_primary": "var(--ue-line)", "border_color_accent": "var(--ue-accent)",
+        "color_accent_soft": "var(--ue-page)", "link_text_color": "var(--ue-accent)",
+        "block_background_fill": "var(--ue-panel)", "block_label_text_color": "var(--ue-soft)",
+        "block_title_text_color": "var(--ue-ink)", "block_border_width": "0px", "block_shadow": "none",
+        "input_background_fill": "var(--ue-ask)", "input_border_color": "var(--ue-line)",
+        "input_border_color_focus": "var(--ue-accent)",
+        "slider_color": "var(--ue-accent)", "checkbox_background_color_selected": "var(--ue-accent)",
+        "checkbox_border_color_selected": "var(--ue-accent)",
+        "button_primary_background_fill": "var(--ue-accent)",
+        "button_primary_background_fill_hover": "var(--ue-accent-deep)",
+        "button_primary_text_color": "var(--ue-on-accent)", "button_primary_border_color": "transparent",
+        "button_secondary_background_fill": "var(--ue-ask)", "button_secondary_text_color": "var(--ue-ink)",
+        "button_secondary_background_fill_hover": "var(--ue-page)",
+        "button_secondary_border_color": "var(--ue-line)",
+        "table_even_background_fill": "var(--ue-panel)", "table_odd_background_fill": "var(--ue-panel)",
+    }
+    theme = gr.themes.Base(neutral_hue="stone", primary_hue="teal", radius_size="lg", text_size="lg",
+                           # Font objects, not strings: launch() compares themes and Font == str raises
+                           font=[gr.themes.Font(f) for f in
+                                 ("Nunito Sans", "Noto Nastaliq Urdu", "Segoe UI", "sans-serif")])
+    import inspect
+
+    known = inspect.signature(theme.set).parameters
+    return theme.set(**both, **{f"{k}_dark": v for k, v in both.items() if f"{k}_dark" in known},
+                     color_accent="var(--ue-accent)")
