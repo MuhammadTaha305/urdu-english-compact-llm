@@ -27,8 +27,8 @@ DEFAULT_MODEL = os.environ.get("URDU_LLM_MODEL", "arehmanshahliani/urdu-english-
 EXAMPLES = [
     "قائداعظم محمد علی جناح کب پیدا ہوئے؟",
     "کے ٹو پہاڑ کی بلندی کتنی ہے؟",
-    "ضیائی تالیف کا عمل مختصراً سمجھائیں۔",
-    "صحت مند رہنے کے تین طریقے بتائیں۔",
+    "پاکستان کی قومی زبان کیا ہے؟",
+    "تعلیم کیوں ضروری ہے؟",
     "Translate into Urdu: «Education is the key to progress.»",
     "Explain photosynthesis in two sentences.",
 ]
