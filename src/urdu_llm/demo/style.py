@@ -212,4 +212,31 @@ body[data-page="about"] #page-about { display: flex !important; }
 #send-btn::before { content: ''; width: 22px; height: 22px; background: currentColor;
     clip-path: polygon(50% 0, 100% 50%, 86% 64%, 60% 38%, 60% 100%, 40% 100%, 40% 38%, 14% 64%, 0 50%); }
 #stop-btn::before { content: ''; width: 16px; height: 16px; border-radius: 3px; background: currentColor; }
+
+@media (max-width: 1080px) {
+  .ue-brand h1 span { display: none; }
+  .ue-head nav button { padding: 9px 14px; }
+}
+@media (max-width: 900px) {
+  #side { display: none; }
+  #page-chat.ue-panel-open #side { display: flex; position: absolute; z-index: 20; top: 57px; bottom: 0; left: 0; background: var(--ue-panel);
+                         width: min(320px, 88%); box-shadow: 8px 0 24px rgba(40,30,20,.18); }
+  #page-chat { position: relative; }
+}
+@media (max-width: 720px) {
+  #header { padding: 10px 0 0; align-items: flex-start; }
+  .ue-head { grid-template-columns: 1fr auto; gap: 10px 4px; margin-right: -112px; }
+  .ue-icon { margin-right: 112px !important; }
+  .ue-head nav { grid-row: 2; grid-column: 1 / -1; margin-right: 0; overflow-x: auto; }
+  .ue-head nav button { padding: 7px 13px; font-size: .96rem; white-space: nowrap; }
+  .ue-brand h1 { font-size: 1.15rem; } .ue-logo { width: 36px; height: 38px; }
+  #new-chat { padding: 10px 14px; font-size: .95rem; }
+  #page-chat { height: calc(100dvh - 128px); }
+  #chatbot .message-wrap { padding: 8px 14px; }
+  #chatbot .bot-row { padding-left: 28px; } #chatbot .message-buttons-left { margin-left: 28px; }
+  #chatbot .user-row::before { width: 36px; height: 36px; margin-right: 18px; font-size: 13px; line-height: 28px; }
+  #composer { padding: 10px 12px 12px; }
+  #task .wrap { flex-wrap: nowrap; overflow-x: auto; } #task label { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: .01ms !important; } }
 """
