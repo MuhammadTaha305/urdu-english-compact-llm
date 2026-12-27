@@ -128,6 +128,8 @@ body[data-page="about"] #page-about { display: flex !important; }
 .ue-doc .prose table { display: block; border: 0; padding: 0; width: max-content; max-width: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; }
 .ue-doc .prose :is(th, td) { padding: 10px 12px; word-break: normal; overflow-wrap: normal; vertical-align: bottom; }
 .ue-doc .prose td, .ue-doc .prose :is(th, td):first-child { white-space: nowrap; }
+.ue-figure { background: #fff; border-radius: 14px; padding: 12px; }
+.ue-figure img { width: 100%; height: auto; }
 .ue-doc :is(table, tr, th, td) { border-color: var(--ue-line) !important; }
 .gradio-container input[type="range"] { --neutral-200: var(--ue-line); }
 
@@ -233,6 +235,8 @@ body[data-page="about"] #page-about { display: flex !important; }
   .ue-icon { margin-right: 112px !important; }
   .ue-head nav { grid-row: 2; grid-column: 1 / -1; margin-right: 0; overflow-x: auto; }
   .ue-head nav button { padding: 7px 13px; font-size: .96rem; white-space: nowrap; }
+  .ue-figure { overflow-x: auto !important; } .ue-figure :is(div, button:has(img), img) { max-width: none; }
+  .ue-figure :is(.image-container, button:has(img), .image-frame, img) { width: 720px !important; }
   .ue-brand h1 { font-size: 1.15rem; } .ue-logo { width: 36px; height: 38px; }
   #new-chat { padding: 10px 14px; font-size: .95rem; }
   #page-chat { height: calc(100dvh - 128px); }

@@ -179,11 +179,10 @@ def build_ui(eng: Engine, compare: Engine | None = None):
 
         with gr.Column(elem_id="page-evaluation", elem_classes=["ue-page", "ue-doc"]):
             gr.Markdown(load_results())
-            with gr.Row():
-                for fig in ("eval_judge_scores.png", "eval_perplexity.png", "cpt_ablation_ppl.png"):
-                    p = REPO_ROOT / "report" / "figures" / fig
-                    if p.exists():
-                        gr.Image(str(p), show_label=False, interactive=False)
+            for fig in ("eval_judge_scores.png", "eval_perplexity.png", "cpt_ablation_ppl.png"):
+                p = REPO_ROOT / "report" / "figures" / fig
+                if p.exists():   # one per row, at full page width
+                    gr.Image(str(p), show_label=False, interactive=False, elem_classes=["ue-figure"])
         with gr.Column(elem_id="page-about", elem_classes=["ue-page", "ue-doc"]):
             gr.Markdown(f"""
 ### Model
