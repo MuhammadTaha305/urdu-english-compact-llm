@@ -320,6 +320,12 @@ every number in the report can be traced back to an exact configuration.
 | 4 | Evaluation: perplexity, LLM-as-a-judge, language consistency, ablation analysis | done |
 | 5 | Hugging Face Hub weights, Gradio demo, technical report | done |
 
+## Team
+
+Group project for CS-417 Large Language Models at NUST SEECS, by Abdul Rehman, Abdul Moiz, Maier Ali and
+Muhammad Taha. The original repository is
+[arshahliani/urdu-english-compact-llm](https://github.com/arshahliani/urdu-english-compact-llm).
+
 ## Acknowledgements
 
 * Urdu corpus collection and the Urdu normaliser build on our Assignment 1 work:
